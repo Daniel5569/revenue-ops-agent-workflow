@@ -41,6 +41,11 @@ export function getProposal(id) {
 export function decideProposal(id, decision, reviewer, reason = "") {
   const proposal = getProposal(id);
   if (!proposal) return null;
+  // Blocked means blocked: a reviewer can reject it, never approve it.
+  if (decision === "approve" && proposal.policyDecision === "blocked") {
+    appendAudit("proposed_action", id, "proposal.approval_refused", { reviewer, reason });
+    return proposal;
+  }
   const status = decision === "approve" ? "approved" : "rejected";
   const updated = { ...proposal, status };
   state.proposals.set(id, updated);
@@ -56,6 +61,10 @@ export function appendAudit(entityType, entityId, eventType, payload) {
     payload,
     createdAt: new Date().toISOString()
   });
+}
+
+export function getAuditForTests() {
+  return [...state.audit];
 }
 
 export function resetStoreForTests() {

@@ -1,6 +1,6 @@
 # CRM Revenue Ops Agent Workflow
 
-[![CI](https://github.com/Daniel5569/revenue-ops-agent-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel5569/revenue-ops-agent-workflow/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Node.js ≥20](https://img.shields.io/badge/node-%E2%89%A520-brightgreen)](https://nodejs.org/) [![Python 3.12](https://img.shields.io/badge/python-3.12-blue)](https://python.org/) [![12 tests passing](https://img.shields.io/badge/tests-12%20passing-brightgreen)](.github/workflows/ci.yml)
+[![CI](https://github.com/Daniel5569/revenue-ops-agent-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel5569/revenue-ops-agent-workflow/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Node.js ≥20](https://img.shields.io/badge/node-%E2%89%A520-brightgreen)](https://nodejs.org/) [![Python 3.12](https://img.shields.io/badge/python-3.12-blue)](https://python.org/) [![15 tests passing](https://img.shields.io/badge/tests-15%20passing-brightgreen)](.github/workflows/ci.yml)
 
 B2B SaaS revenue teams lose pipeline to two failure modes: **slow reaction to high-intent signals** and **accidental destructive CRM writes** — overwritten owners, premature stage moves, duplicate leads — that corrupt forecasts and break rep trust. This demo treats CRM automation as a control problem: every proposed action is scored, classified by risk, and labelled as safe, waiting for a person, or blocked.
 
@@ -9,7 +9,7 @@ B2B SaaS revenue teams lose pipeline to two failure modes: **slow reaction to hi
 A Next.js API gateway accepts CRM-style webhooks, fixed rules score each record and classify the action by risk tier, and every proposal that touches ownership, stage, or forecast is marked as waiting for approval.
 
 - **Idempotency at intake**: SHA-256 content hashing on the canonical event body means duplicate CRM webhooks are safe to replay — no double-processing, no silent data corruption
-- **Three-tier policy enforcement**: `auto_safe`, `requires_approval`, and `blocked` are evaluated on the server when the proposal is created. Known gap: the approve endpoint does not check the tier yet, so a `blocked` proposal can still be marked approved
+- **Three-tier policy enforcement**: `auto_safe`, `requires_approval`, and `blocked` are evaluated on the server when the proposal is created. The approve endpoint checks the tier again: a `blocked` proposal can be rejected but never approved (`409 Conflict`)
 - **Audit list**: every state transition (event accepted, proposal created, approved, rejected) is added to an in-memory list before the response returns
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/Daniel5569/revenue-ops-agent-workflow&root-directory=apps/web) &nbsp; **[Live Demo →](https://revenue-ops-agent-workflow-web.vercel.app)**
@@ -171,7 +171,7 @@ Lead scoring applies explicit rule weights: target segment match, buyer seniorit
 │   │       ├── approve/         # POST: approve with reviewer + reason
 │   │       └── reject/          # POST: reject with reviewer + reason
 │   ├── src/lib/                 # idempotency, validation, policy, proposals, store, queue, sample-data
-│   └── tests/                   # Node test runner (4 integration tests)
+│   └── tests/                   # Node test runner (7 tests)
 ├── services/engine/             # Python RevOps engine
 │   ├── revops_engine/
 │   │   ├── scorer.py            # Rule-based lead scoring
@@ -315,7 +315,7 @@ Database uniqueness constraints protect against exact-duplicate rows but not sem
 
 **Q: Why three risk tiers instead of a binary approve/auto flag?**
 
-Two tiers would force every edge case into one bucket. `blocked` exists for actions that should never execute regardless of human approval — deleting owners, bulk overwrites above a threshold. Collapsing that into `requires_approval` would let a reviewer approve something the policy explicitly forbids. In this demo the approve endpoint does not enforce that rule yet.
+Two tiers would force every edge case into one bucket. `blocked` exists for actions that should never execute regardless of human approval — deleting owners, bulk overwrites above a threshold. Collapsing that into `requires_approval` would let a reviewer approve something the policy explicitly forbids. The approve endpoint enforces that rule and records the refused attempt.
 
 **Q: Why write the audit event before the response returns?**
 

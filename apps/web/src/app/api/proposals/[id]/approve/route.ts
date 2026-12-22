@@ -10,5 +10,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Proposal not found" }, { status: 404 });
   }
 
+  if (proposal.status !== "approved") {
+    return NextResponse.json({ error: "Blocked by policy: this proposal cannot be approved", proposal }, { status: 409 });
+  }
+
   return NextResponse.json(proposal);
 }
