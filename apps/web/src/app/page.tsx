@@ -118,7 +118,7 @@ export default function DashboardPage() {
         <aside className="panel timeline-wrap" aria-label="Audit timeline">
           <div className="panel-header">
             <h2>Audit trail</h2>
-            <span className="chip auto">Live</span>
+            <span className="chip auto">Sample data</span>
           </div>
           <ul className="timeline">
             {auditEvents.map((event) => (
