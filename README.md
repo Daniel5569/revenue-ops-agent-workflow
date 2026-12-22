@@ -2,13 +2,15 @@
 
 [![CI](https://github.com/Daniel5569/revenue-ops-agent-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/Daniel5569/revenue-ops-agent-workflow/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Node.js ≥20](https://img.shields.io/badge/node-%E2%89%A520-brightgreen)](https://nodejs.org/) [![Python 3.12](https://img.shields.io/badge/python-3.12-blue)](https://python.org/) [![12 tests passing](https://img.shields.io/badge/tests-12%20passing-brightgreen)](.github/workflows/ci.yml)
 
-B2B SaaS revenue teams lose pipeline to two failure modes: **slow reaction to high-intent signals** and **accidental destructive CRM writes** — overwritten owners, premature stage moves, duplicate leads — that corrupt forecasts and break rep trust. This system treats CRM automation as a control problem: every proposed action is scored, classified by risk, and either executed automatically or held for human review, with every state transition logged before it is acknowledged.
+B2B SaaS revenue teams lose pipeline to two failure modes: **slow reaction to high-intent signals** and **accidental destructive CRM writes** — overwritten owners, premature stage moves, duplicate leads — that corrupt forecasts and break rep trust. This demo treats CRM automation as a control problem: every proposed action is scored, classified by risk, and labelled as safe, waiting for a person, or blocked.
 
-A Next.js API gateway accepts CRM-style webhooks, a deterministic Python engine scores each record and classifies the required action by risk tier, and every proposal that touches ownership, stage, or forecast waits in an approval queue before anything changes.
+> **What runs today:** a Next.js app that keeps everything in memory, plus a separate Python module with the same rules, covered by unit tests. **No AI model, no CRM connection, and no action is ever executed.** Redis and PostgreSQL start with Docker Compose, but no code reads or writes them yet. Data is lost on restart.
+
+A Next.js API gateway accepts CRM-style webhooks, fixed rules score each record and classify the action by risk tier, and every proposal that touches ownership, stage, or forecast is marked as waiting for approval.
 
 - **Idempotency at intake**: SHA-256 content hashing on the canonical event body means duplicate CRM webhooks are safe to replay — no double-processing, no silent data corruption
-- **Three-tier policy enforcement**: `auto_safe`, `requires_approval`, and `blocked` are evaluated at the worker layer, not the dashboard — there is no UI path that bypasses policy
-- **Immutable audit trail**: every state transition (event accepted, proposal created, approved, rejected) is written before the response returns
+- **Three-tier policy enforcement**: `auto_safe`, `requires_approval`, and `blocked` are evaluated on the server when the proposal is created. Known gap: the approve endpoint does not check the tier yet, so a `blocked` proposal can still be marked approved
+- **Audit list**: every state transition (event accepted, proposal created, approved, rejected) is added to an in-memory list before the response returns
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/Daniel5569/revenue-ops-agent-workflow&root-directory=apps/web) &nbsp; **[Live Demo →](https://revenue-ops-agent-workflow-web.vercel.app)**
 
@@ -20,9 +22,9 @@ CRM data corruption from accidental writes — overwritten owners, premature sta
 
 At the same time, high-intent signals (VP-level contact from a target account, multi-product engagement spike) sit unacted on for hours because no automation is trusted to take action autonomously on the CRM.
 
-This system solves both sides: every proposed action is classified by risk tier before execution, auto-safe actions run immediately, anything destructive waits for a human decision, and every state transition is logged before it is acknowledged. The AI proposes; a human approves; the audit trail is immutable.
+This demo shows the control step for both: rules propose, a person approves or rejects, and each step is recorded. Executing the approved action in a CRM is not implemented.
 
-**To plug in a real LLM:** the Python worker's scorer and classifier are pure functions in `services/worker/scorer.py`. Replace the deterministic logic with an OpenAI or Anthropic call and the rest of the pipeline — idempotency, policy enforcement, audit log — stays unchanged.
+**Where a model would go:** the scorer is a pure function in `services/engine/revops_engine/scorer.py`. It could be replaced by a model call; that has not been built or tested here.
 
 ---
 
@@ -46,7 +48,7 @@ npm run dev
 
 The dashboard is available at `http://localhost:3000`.
 
-To start the complete local stack (Postgres + Redis + web app + Python engine):
+To start the containers (Postgres and Redis run but are not used by the code yet; the Python container processes one sample event and exits):
 
 ```bash
 docker compose up
@@ -78,7 +80,9 @@ A valid event submission returns `202 Accepted`:
 
 ---
 
-## Architecture
+## Target architecture
+
+This is the design the demo points to, not what runs today. Today the web app does validation, scoring, policy and storage by itself, in memory.
 
 ```
 CRM webhook event
@@ -118,7 +122,7 @@ CRM webhook event
                                     Audit event written
 ```
 
-**Implementation note:** The Node.js layer uses in-memory storage (`store.mjs`, `queue.mjs`) so the repo runs without external services after `npm install`. The `infra/db/init.sql` schema and Docker Compose file describe the production topology where state is persisted to PostgreSQL and events are queued through Redis Streams.
+**Implementation note:** The Node.js layer uses in-memory storage (`store.mjs`, `queue.mjs`) so the repo runs without external services after `npm install`. The `infra/db/init.sql` schema and Docker Compose file describe the intended topology. The code that would connect the app to PostgreSQL and Redis Streams is not written.
 
 ### Stack
 
@@ -126,8 +130,8 @@ CRM webhook event
 |---|---|
 | API gateway + dashboard | Next.js 16, React 19, TypeScript |
 | Worker + policy engine | Python 3.12 (stdlib only, no external deps) |
-| Storage | PostgreSQL 16 |
-| Queue | Redis 7 (Streams model) |
+| Storage | In memory (PostgreSQL 16 schema included, not connected) |
+| Queue | In memory (Redis 7 in Compose, not connected) |
 | Shared contracts | JSON Schema |
 | Local stack | Docker Compose |
 | CI | GitHub Actions |
@@ -137,19 +141,19 @@ CRM webhook event
 ## Key Features
 
 **Content-addressed idempotency**
-The idempotency key is a SHA-256 hash of the canonical event body — `source`, `externalRef`, `eventType`, and `payload` with object keys sorted. Repeated CRM webhooks for the same event produce the exact same key, so duplicates are caught at storage write time without any external state or locking.
+The idempotency key is a SHA-256 hash of the canonical event body — `source`, `externalRef`, `eventType`, and `payload` with object keys sorted. Repeated CRM webhooks for the same event produce the exact same key, so duplicates are caught while the process is running. The key does not include the event time.
 
 **Three-tier policy engine**
-Actions are classified as `auto_safe` (create internal task, add note), `requires_approval` (reassign owner, move opportunity stage, change forecast amount, merge contact), or `blocked` (send external email, delete CRM record, overwrite a closed status). Classification runs in the Python worker — the API routes have no override path.
+Actions are classified as `auto_safe` (create internal task, add note), `requires_approval` (reassign owner, move opportunity stage, change forecast amount, merge contact), or `blocked` (send external email, delete CRM record, overwrite a closed status). The same rules exist in Node.js (used by the app) and in Python (used by its tests).
 
 **Dead-letter routing**
-Events that fail validation or trigger an enqueue error are written to a dead-letter queue with a structured reason code rather than dropped silently. The DLQ is a first-class entity, not a log line.
+Events that fail validation or trigger an enqueue error are added to an in-memory dead-letter list with a reason, rather than dropped silently.
 
 **Stale pending recovery**
-Worker jobs that exceed an idle threshold are reclaimed and reprocessed. The reclaim logic is deterministic and idempotent — replaying a stale job produces the same proposal as the original run.
+A Python function selects jobs that exceed an idle threshold. It is unit-tested but not connected to a queue.
 
-**Approval-gated writes with pre-write audit**
-Proposals awaiting human review expose `POST /approve` and `POST /reject` endpoints. Each decision is appended to the audit log before the updated proposal is returned — there is no way to record an approval without the audit entry being written first.
+**Approval endpoints with audit entry**
+Proposals awaiting human review expose `POST /approve` and `POST /reject` endpoints. Each decision is added to the in-memory audit list before the updated proposal is returned. The endpoints have no login: the reviewer name is whatever the request says.
 
 **Deterministic scoring without external services**
 Lead scoring applies explicit rule weights: target segment match, buyer seniority tier, intent signals (pricing page, product docs), and opportunity staleness. No LLM calls, no third-party enrichment APIs, no rate limits. Every score is reproducible from the event payload alone, which makes tests fast and CI cheap.
@@ -180,7 +184,7 @@ Lead scoring applies explicit rule weights: target segment match, buyer seniorit
 │   └── init.sql                 # PostgreSQL schema: events, proposals, audit log
 ├── tools/                       # lint-repo, security-check, compose-check, python runner
 ├── docs/
-│   └── SECURITY_REVIEW.md       # Pre-publication security review
+│   └── screenshot.png
 ├── .github/workflows/ci.yml     # CI: lint → test → security → build
 ├── docker-compose.yml           # Postgres 16, Redis 7, web, Python engine
 ├── LICENSE                      # MIT
@@ -265,58 +269,30 @@ curl -X POST http://localhost:3000/api/proposals/proposal_7f4a2c9d1e83/approve \
 
 | Variable | Description | Example | Required |
 |---|---|---|---|
-| `DATABASE_URL` | PostgreSQL connection string | `postgresql://user:pass@localhost:5432/revops` | Production |
+| `DATABASE_URL` | PostgreSQL connection string | `postgresql://user:pass@localhost:5432/revops` | Not read yet |
 | `REDIS_URL` | Redis connection string | `redis://localhost:6379` | Production |
 | `CRM_EVENT_STREAM` | Redis stream key for incoming events | `crm.events` | Production |
 | `CRM_EVENT_DLQ_STREAM` | Redis stream key for dead-letter events | `crm.events.dead_letter` | Production |
 | `APPROVAL_REVIEWER` | Default reviewer identity when none is supplied | `ops@company.internal` | No |
 | `NEXT_PUBLIC_APP_NAME` | Dashboard title rendered in the browser | `CRM Revenue Ops Agent Workflow` | No |
 
-`DATABASE_URL`, `REDIS_URL`, `CRM_EVENT_STREAM`, and `CRM_EVENT_DLQ_STREAM` are required when running the full Docker Compose stack. The in-memory demo (`npm install && npm run dev`) runs without them.
+`DATABASE_URL`, `REDIS_URL`, `CRM_EVENT_STREAM`, and `CRM_EVENT_DLQ_STREAM` are placeholders for the target architecture: no code reads them today.
 
 Copy `.env.example` to `.env` for local development. The `.env` file is gitignored and must never be committed.
 
 ---
 
-## Why This Project Matters
+## What this demonstrates
 
-Revenue operations teams at B2B SaaS companies lose pipeline to two failure modes: slow reaction to high-intent signals, and accidental destructive CRM writes — overwritten owners, duplicate leads, premature stage moves — that corrupt forecasts and erode rep trust in the system. Most automation tools address one or the other. This system treats CRM automation as a control problem: every proposed action is scored, classified by risk, and either executed automatically or held for human review, with every state transition logged before it is acknowledged. The architecture maps directly to what a production RevOps platform requires — an idempotent intake layer, a stateless policy engine that can be tested without infrastructure, and an approval queue where the human decision is the authoritative event, not an afterthought.
-
-**What this demonstrates technically:**
-
-- **Idempotent intake design** — SHA-256 content-addressed keys computed from the canonical event body; duplicate webhooks are safe to replay at any volume without double-processing or external coordination state
-- **Policy engine architecture separable from transport** — the three-tier classifier (`auto_safe` / `requires_approval` / `blocked`) runs in the worker layer with no API override path; the same logic is implemented independently in both Node.js and Python, making it verifiable in complete isolation from the HTTP stack
-- **Approval-queue patterns** — proposals are first-class persistent entities, not ephemeral side effects; every approval and rejection is an event appended to the audit log, not a field update on an existing row
-- **Audit-first state transitions** — the audit record is written before the response is returned; there is no code path that completes a state change without the corresponding audit event being committed first
-- **Monorepo with mixed Node.js + Python stack** — npm workspaces (Next.js API gateway, shared JSON Schema contracts) alongside a standalone Python worker that shares the same event contracts and policy logic, with separate test suites for each layer verified independently in CI
-
----
-
-## Startup Use Cases
-
-### Seed stage — small team, high CRM risk
-
-You have 2–4 AEs and one RevOps generalist. Manual review of every lead assignment isn't possible, but one wrong auto-reassignment can tank a deal. This system's `auto_safe` tier handles low-risk operations (create task, add note) without touching ownership. Anything that moves a deal stage or changes a rep assignment goes to the queue — the human decision is one click, not a Slack thread.
-
-### Series A — scaling webhook volume from HubSpot / Salesforce integrations
-
-Form submissions, list imports, Zapier pipelines, and enrichment tools all generate duplicate CRM records. Content-addressed idempotency catches duplicates before they create RevOps cleanup work. A single `externalRef` + canonical payload hash is enough — no external deduplication service, no locking, no race conditions.
-
-### Pre-SOC 2 / First compliance audit
-
-Auditors ask "who approved moving that deal?" and most CRMs answer with a vague activity log or nothing. Here every approval and rejection is an immutable audit event written before the response returns. The answer is a single query with a timestamp, reviewer identity, and stated reason — no reconstruction needed.
-
-### Outbound-heavy — Outreach / Apollo + CRM sync
-
-External email sends and closed-status overwrites are `blocked` by default. No Zapier rule, no misconfigured workflow, no "I thought the automation handled it" can bypass the policy layer — because classification runs in the worker, not the UI.
+- **Idempotent intake**: a SHA-256 key computed from the event body; the same event sent twice creates one proposal
+- **Policy rules as plain functions**: three tiers, written in Node.js and in Python, each with its own tests
+- **Approval step**: approve and reject endpoints that record who decided and why
 
 ---
 
 ## About the Author
 
-Built by **[Daniel Ciafro](https://www.linkedin.com/in/daniel-ciafro--growth-strategy/)** — software engineer focused on revenue operations infrastructure and B2B SaaS backend systems. The design reflects patterns from production RevOps environments: idempotent intake, policy-enforced automation, and approval workflows that keep humans in the loop on high-risk CRM changes.
-
-Open to **founding engineer and senior backend roles** at growth-stage B2B SaaS companies in the US.
+Built by **[Daniel Ciafro](https://www.linkedin.com/in/daniel-ciafro--growth-strategy/)** — freelance developer. This is a portfolio demo: it has not been used with a real CRM.
 
 [LinkedIn](https://www.linkedin.com/in/daniel-ciafro--growth-strategy/) · [GitHub](https://github.com/Daniel5569)
 ## Architecture Decisions FAQ
@@ -325,13 +301,13 @@ Open to **founding engineer and senior backend roles** at growth-stage B2B SaaS 
 
 The scoring rules are rule-based policy logic — three tiers, deterministic inputs, no async I/O. Python makes that easier to unit-test in isolation (pytest fixtures, no mocking Express middleware), and keeps the gateway a thin HTTP layer rather than mixing policy evaluation with request handling. The split also means the scoring engine can be swapped or versioned without touching the API surface.
 
-**Q: Why Redis Streams for proposal dispatch instead of a direct database poll?**
+**Q: Why would the target design use Redis Streams instead of a direct database poll?**
 
 At-least-once delivery with consumer groups means a worker crash does not lose the proposal — the message stays pending until explicitly acknowledged. A database poll would require a separate scheduler, heartbeat logic, and a `claimed_at` column to avoid duplicate processing. Redis Streams give that for free at the cost of one extra dependency.
 
 **Q: What happens if an approval webhook is never triggered — does the proposal expire?**
 
-In the current implementation proposals stay in `pending` indefinitely. A production deployment would add a TTL-based expiry job: proposals older than N hours move to `expired` and the original event is re-evaluated or discarded. The schema and audit trail support this; the cron was left out of the demo to keep the deploy surface minimal.
+In the current implementation proposals stay in `pending` indefinitely. A production deployment would add a TTL-based expiry job: proposals older than N hours move to `expired` and the original event is re-evaluated or discarded. That job is not included.
 
 **Q: Why SHA-256 content hashing on the event body instead of database-level deduplication?**
 
@@ -339,8 +315,8 @@ Database uniqueness constraints protect against exact-duplicate rows but not sem
 
 **Q: Why three risk tiers instead of a binary approve/auto flag?**
 
-Two tiers would force every edge case into one bucket. `blocked` exists for actions that should never execute regardless of human approval — deleting owners, bulk overwrites above a threshold. Collapsing that into `requires_approval` would let a reviewer approve something the policy explicitly forbids. Three tiers map directly to three code paths, making the policy auditable line by line.
+Two tiers would force every edge case into one bucket. `blocked` exists for actions that should never execute regardless of human approval — deleting owners, bulk overwrites above a threshold. Collapsing that into `requires_approval` would let a reviewer approve something the policy explicitly forbids. In this demo the approve endpoint does not enforce that rule yet.
 
 **Q: Why write the audit event before the response returns?**
 
-If the audit write is deferred (fire-and-forget, background job), a crash between response and write produces a CRM change with no audit record — the worst-case compliance failure. Writing synchronously before returning means the audit trail is always at least as complete as the observable state. The latency cost is one extra write per request, which is acceptable for a control-plane API.
+If the audit write is deferred (fire-and-forget, background job), a crash between response and write produces a CRM change with no audit record — the worst-case compliance failure. Here the audit list lives in memory, so it shows the order of operations but does not survive a restart.
