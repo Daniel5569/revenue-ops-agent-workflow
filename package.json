@@ -2,7 +2,7 @@
   "name": "revenue-ops-agent-workflow",
   "version": "0.1.0",
   "private": true,
-  "description": "Production-shaped RevOps agent workflow for CRM pipeline automation, approval-gated actions, and audit-safe next actions.",
+  "description": "CRM approval flow demo: fixed rules, human approval, in-memory data.",
   "workspaces": [
     "apps/web",
     "packages/shared"

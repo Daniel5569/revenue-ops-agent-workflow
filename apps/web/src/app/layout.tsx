@@ -2,16 +2,16 @@ import "./globals.css";
 
 export const metadata = {
   title: "CRM Revenue Ops Agent Workflow",
-  description: "Policy-gated CRM automation for B2B SaaS revenue teams — approval-gated actions, immutable audit trail, deterministic lead scoring.",
+  description: "CRM approval flow demo: fixed rules, human approval, in-memory data. No AI model.",
   openGraph: {
     title: "CRM Revenue Ops Agent Workflow",
-    description: "Policy-gated CRM automation for B2B SaaS revenue teams — approval-gated actions, immutable audit trail, deterministic lead scoring.",
+    description: "CRM approval flow demo: fixed rules, human approval, in-memory data. No AI model.",
     type: "website",
   },
   twitter: {
     card: "summary",
     title: "CRM Revenue Ops Agent Workflow",
-    description: "Policy-gated CRM automation for B2B SaaS revenue teams — approval-gated actions, immutable audit trail, deterministic lead scoring.",
+    description: "CRM approval flow demo: fixed rules, human approval, in-memory data. No AI model.",
   },
 };
 
