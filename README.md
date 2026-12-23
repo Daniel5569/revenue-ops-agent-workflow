@@ -2,6 +2,10 @@
 
 For sales teams: when something happens with a contact, the program suggests the next step and says whether it is safe, needs a person's approval, or is forbidden.
 
+![Dashboard with the proposal queue, one proposal in detail and the audit trail marked as sample data](docs/screenshot.png)
+
+*The web page with its fixed sample data. The buttons on it do nothing.*
+
 [Live demo](https://revenue-ops-agent-workflow-web.vercel.app). This is a demonstration with invented data. It has never been used with a real CRM, the system where a company keeps its contacts and deals.
 
 ## How it works

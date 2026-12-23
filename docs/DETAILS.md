@@ -16,9 +16,9 @@ A Next.js API gateway accepts CRM-style webhooks, fixed rules score each record 
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/Daniel5569/revenue-ops-agent-workflow&root-directory=apps/web) &nbsp; **[Live Demo →](https://revenue-ops-agent-workflow-web.vercel.app)**
 
-![Dashboard, earlier version: proposal queue, detail panel, and audit trail](screenshot.png)
+![Dashboard: proposal queue, detail panel, and audit trail](screenshot.png)
 
-The screenshot shows an earlier version, where the audit trail was labelled "Live". Today the label is "Sample data". The page shows fixed sample data: its buttons do nothing, and events sent to the API do not appear on it.
+The page shows fixed sample data: its buttons do nothing, and events sent to the API do not appear on it.
 
 ## Business Problem
 
